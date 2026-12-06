@@ -469,7 +469,7 @@ body{padding-bottom:env(safe-area-inset-bottom,0px)}
 
 <footer class="foot"><div class="wrap">
   <a href="#home" class="logo">BROKE<span class="o">O</span>.</a>
-  <span>© 2026 Brokeo. Owners list, verified agents sell.</span>
+  <span>© 2026 Brokeo. Owners list, approved agents sell.</span>
   <nav><a href="#owner-login">Owner portal</a><a href="#agent-login">Agent portal</a><a href="#privacy">Privacy policy</a><a href="#admin">Admin</a></nav>
 </div></footer>
 
@@ -488,7 +488,6 @@ const SES_KEY='brokeo_session_v2';
 const TYPES=['Apartment / Flat','Independent House','Villa','Plot / Land','Commercial Space','Farm Land'];
 const TYPE_IC={'Apartment / Flat':'building','Independent House':'home','Villa':'home','Plot / Land':'map','Commercial Space':'store','Farm Land':'leaf'};
 const STATES=['Andhra Pradesh','Bihar','Delhi','Goa','Gujarat','Haryana','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Odisha','Punjab','Rajasthan','Tamil Nadu','Telangana','Uttar Pradesh','Uttarakhand','West Bengal','Other'];
-const DOCNAME={panDoc:'PAN card',aadhaarDoc:'Aadhaar card',reraDoc:'RERA certificate',officePhoto:'Office photo'};
 const PHONE=/^[6-9]\d{9}$/, EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TILE='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
@@ -540,7 +539,7 @@ document.getElementById('modal-x').innerHTML=ic('x');
 const readLS=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 let session=readLS(SES_KEY);   // {role, phone, token}
 let D={me:null,props:[],leads:[],agents:[]};   // data loaded from the server for the current screen
-const state={ownerTab:'listings',agentTab:'browse',adminTab:'pending',editId:null,kycEdit:false,f:{q:'',type:'',min:'',max:'',sort:'new'}};
+const state={ownerTab:'listings',agentTab:'browse',adminTab:'pending',editId:null,editProfile:false,f:{q:'',type:'',min:'',max:'',sort:'new'}};
 function setSession(s){session=s;try{s?localStorage.setItem(SES_KEY,JSON.stringify(s)):localStorage.removeItem(SES_KEY)}catch(e){}}
 async function api(method,path,body,noRedirect){
   let res;
@@ -572,13 +571,12 @@ const commAmt=p=>p.commission.type==='percent'?p.price*p.commission.value/100:+p
 const commLabel=p=>p.commission.type==='percent'?`${p.commission.value}% · ${short(commAmt(p))}`:`${short(commAmt(p))} fixed`;
 const fmtDate=t=>t?new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'—';
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const slotText=a=>a.inspDate?`${fmtDate(new Date(a.inspDate+'T00:00'))}, ${a.inspSlot||''}`:'—';
 const mapsUrl=(lat,lng)=>`https://www.google.com/maps?q=${lat},${lng}`;
 const isApproved=()=>session?.role==='agent'&&D.me?.status==='approved';
 const myProp=id=>session?.role==='owner'?D.props.find(p=>p.id===id):null;
 const pimg=(p,badges='',withPrice=true)=>`<div class="pimg">${p.photos?.[0]?`<img src="${p.photos[0]}" alt="">`:ic(TYPE_IC[p.type]||'home')}${badges}${withPrice?`<div class="price">${short(p.price)}<small>${p.nego==='yes'?'Negotiable':'Fixed'}</small></div>`:''}</div>`;
-const verifyBadge=a=>a.hasRera?`<span class="badge ok">${ic('shield')} RERA ${esc(a.reraNo)}</span>`:`<span class="badge info">${ic('building')} Office inspected</span>`;
-const statusBadge=a=>({pending_docs:'<span class="badge warn">Document review</span>',pending_inspection:'<span class="badge warn">Office inspection pending</span>',approved:'<span class="badge ok">Approved</span>',rejected:'<span class="badge err">Rejected</span>'}[a.status]||'');
+const verifyBadge=a=>a.agency?`<span class="badge info">${ic('building')} ${esc(a.agency)}</span>`:`<span class="badge info">${ic('users')} Independent agent</span>`;
+const statusBadge=a=>({pending:'<span class="badge warn">Awaiting approval</span>',approved:'<span class="badge ok">Approved</span>',rejected:'<span class="badge err">Rejected</span>'}[a.status]||'');
 const tabsHTML=(list,cur)=>`<nav class="tabs">${list.map(([k,l,c])=>`<button data-t="${k}" class="${k===cur?'active':''}">${l}${c!=null?` <span class="count">${c}</span>`:''}</button>`).join('')}</nav>`;
 const bindTabs=fn=>$$('.tabs button').forEach(b=>b.onclick=()=>fn(b.dataset.t));
 const setActiveTab=t=>$$('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
@@ -709,7 +707,7 @@ function renderNav(){
   const label={owner:'My dashboard',agent:'My dashboard',admin:'Verification desk'}[session.role];
   r.innerHTML=`<a href="#${session.role}" class="nav-btn hide-sm">${label}</a><button class="nav-btn solid" onclick="logout()">Log out</button>`;
 }
-function logout(){try{google.accounts.id.disableAutoSelect()}catch(e){}setSession(null);D={me:null,props:[],leads:[],agents:[]};Object.assign(state,{ownerTab:'listings',agentTab:'browse',editId:null,kycEdit:false});toast('Logged out');go('home')}
+function logout(){try{google.accounts.id.disableAutoSelect()}catch(e){}setSession(null);D={me:null,props:[],leads:[],agents:[]};Object.assign(state,{ownerTab:'listings',agentTab:'browse',editId:null,editProfile:false});toast('Logged out');go('home')}
 
 /* =====================================================================
    HOME
@@ -782,14 +780,14 @@ function home(){
       <div class="arch">${HOUSE_SVG}</div>
       <div class="hold-info" aria-hidden="true"><small>Did you know?</small><span class="hi-text"></span></div>
       <div class="float f1"><span class="fi">${ic('rupee')}</span><span><small>Commission set by the owner</small><b>1.5% · ₹3.6 L</b></span></div>
-      <div class="float f2"><span class="fi">${ic('shield')}</span><span><small>Verified agent</small><b>PAN, Aadhaar &amp; RERA</b></span></div>
+      <div class="float f2"><span class="fi">${ic('shield')}</span><span><small>Approved agent</small><b>Brokeo-approved</b></span></div>
     </div>
     <div class="hero-text">
       <span class="kicker">A private property network for owners and agents</span>
-      <h1>Sell your property through agents we've verified.</h1>
-      <p class="lead">List once and set the commission you'll pay. Only KYC-verified realtors with a real buyer can see your listing and call you.</p>
+      <h1>Sell your property through agents we've approved.</h1>
+      <p class="lead">List once and set the commission you'll pay. Only approved realtors with a real buyer can see your listing and call you.</p>
       <div class="cta"><a class="btn btn-light lg" href="#owner-login">${ic('home')} List your property</a><a class="btn btn-glass lg" href="#agent-login">${ic('users')} Join as an agent</a></div>
-      <div class="trust"><span>${ic('lock')} Listings are never public</span><span>${ic('id')} PAN, Aadhaar and RERA checks</span><span>${ic('building')} Office inspection for non-RERA agents</span></div>
+      <div class="trust"><span>${ic('lock')} Listings are never public</span><span>${ic('shield')} Agents are approved by our team</span><span>${ic('users')} Only agents with a real buyer can call you</span></div>
     </div>
   </div></section>
 
@@ -797,10 +795,10 @@ function home(){
     <div class="sec-head"><h2>One platform for both sides of the deal</h2><p>Owners and agents each get their own login and their own view of Brokeo.</p></div>
     <div class="portals">
       <div class="portal o"><div class="pi">${ic('home')}</div><h3>For property owners</h3><p class="d">Sell through trusted agents without putting your home on a public portal.</p>
-        <ul><li>${ic('check')}<span>Log in with Google; verify your mobile number once with an OTP</span></li><li>${ic('check')}<span>List with photos and the exact location of the property</span></li><li>${ic('check')}<span>Set your price and the commission you'll pay</span></li><li>${ic('check')}<span>See which verified agent has a buyer</span></li><li>${ic('check')}<span>Other owners can never see your listing</span></li></ul>
+        <ul><li>${ic('check')}<span>Log in with Google; verify your mobile number once with an OTP</span></li><li>${ic('check')}<span>List with photos and the exact location of the property</span></li><li>${ic('check')}<span>Set your price and the commission you'll pay</span></li><li>${ic('check')}<span>See which approved agent has a buyer</span></li><li>${ic('check')}<span>Other owners can never see your listing</span></li></ul>
         <a class="btn btn-o" href="#owner-login">Log in as owner ${ic('arrow')}</a></div>
       <div class="portal t grain"><div class="pi">${ic('users')}</div><h3>For realtors and agents</h3><p class="d">Find sellers who have already agreed on a commission.</p>
-        <ul><li>${ic('check')}<span>Complete KYC with PAN and Aadhaar</span></li><li>${ic('check')}<span>Upload your RERA certificate, or have your office inspected</span></li><li>${ic('check')}<span>Browse owner listings once you're approved</span></li><li>${ic('check')}<span>Unlock the owner's number when you have a buyer</span></li><li>${ic('check')}<span>Close the deal and earn the quoted commission</span></li></ul>
+        <ul><li>${ic('check')}<span>Log in with Google and verify your mobile number once</span></li><li>${ic('check')}<span>Add your name, agency and city for approval</span></li><li>${ic('check')}<span>Browse owner listings once you're approved</span></li><li>${ic('check')}<span>Unlock the owner's number when you have a buyer</span></li><li>${ic('check')}<span>Close the deal and earn the quoted commission</span></li></ul>
         <a class="btn btn-light" href="#agent-login">Log in as agent ${ic('arrow')}</a></div>
     </div>
   </div></section>
@@ -809,15 +807,15 @@ function home(){
     <div class="sec-head"><h2>From listing to sold in four steps</h2></div>
     <div class="steps">
       <div class="step"><div class="n">1</div><h4>The owner lists</h4><p>Price, commission, photos, contact details and the pinned location of the property.</p></div>
-      <div class="step"><div class="n">2</div><h4>Agents get verified</h4><p>PAN and Aadhaar, plus a RERA certificate or a visit to their office.</p></div>
-      <div class="step"><div class="n">3</div><h4>An agent finds a match</h4><p>Verified agents browse listings and unlock the owner's number when they have a buyer.</p></div>
+      <div class="step"><div class="n">2</div><h4>Agents get approved</h4><p>Agents sign up with their basic details and our team approves them.</p></div>
+      <div class="step"><div class="n">3</div><h4>An agent finds a match</h4><p>Approved agents browse listings and unlock the owner's number when they have a buyer.</p></div>
       <div class="step"><div class="n">4</div><h4>The deal closes</h4><p>The owner confirms the sale and the agent earns the commission quoted on the listing.</p></div>
     </div>
   </div></section>
 
   <section class="section" style="padding-top:0"><div class="wrap">
     <div class="band grain"><div class="lock">${ic('lock')}</div>
-      <div><h3>Your listing stays private</h3><p>There are no listings on this page, and there never will be. Only logged-in, verified agents can browse them, and owners only ever see their own.</p></div>
+      <div><h3>Your listing stays private</h3><p>There are no listings on this page, and there never will be. Only logged-in, approved agents can browse them, and owners only ever see their own.</p></div>
       <a class="btn btn-light" href="#owner-login">List your property</a></div>
   </div></section>`;
 }
@@ -837,7 +835,7 @@ async function getCfg(){return appCfg??=await fetch('/api/config').then(r=>r.jso
 function loginView(role){
   const isO=role==='owner';
   const side=isO
-    ?{h:'Owner portal',p:'Sell through agents who have already been verified.',li:['Set your own price and commission','Pin the exact location of your property','Only verified agents can contact you']}
+    ?{h:'Owner portal',p:'Sell through agents who have already been approved.',li:['Set your own price and commission','Pin the exact location of your property','Only verified agents can contact you']}
     :{h:'Agent portal',p:'Meet owners who are ready to sell.',li:['Browse owner listings once approved','The commission is agreed before you call','Get credited when the owner confirms the sale']};
   $('#app').innerHTML=`
   <section class="auth ${role}"><div class="auth-card">
@@ -854,7 +852,7 @@ function loginView(role){
 async function googleStep(role){
   clearInterval(otpTimer);
   const isO=role==='owner';
-  $('#auth-sub').textContent=isO?'Continue with your Google account. The first time, we also verify your mobile number with an OTP.':'Continue with your Google account. New agents verify their mobile number once and then complete KYC.';
+  $('#auth-sub').textContent=isO?'Continue with your Google account. The first time, we also verify your mobile number with an OTP.':'Continue with your Google account. New agents verify their mobile number once and then add a few profile details.';
   $('#auth-step').innerHTML=`<div id="g-btn" style="min-height:44px"></div><p class="otp-info" id="g-msg" style="margin-top:14px"></p>`;
   try{
     const cfg=await getCfg();
@@ -927,14 +925,14 @@ function privacyView(){
   <h1>Privacy Policy</h1>
   <p class="upd">Effective 20 November 2026</p>
 
-  <p>Brokeo ("we", "us") runs a website at brokeo.in where property owners list their properties and verified agents find buyers for them. This policy explains what personal data we collect, why, who we share it with, and the choices you have. We follow India's Digital Personal Data Protection Act, 2023.</p>
+  <p>Brokeo ("we", "us") runs a website at brokeo.in where property owners list their properties and approved agents find buyers for them. This policy explains what personal data we collect, why, who we share it with, and the choices you have. We follow India's Digital Personal Data Protection Act, 2023.</p>
 
   <h2>1. What we collect</h2>
   <ul>
     <li><b>Google account details:</b> your name, email address and Google account ID, when you choose "Continue with Google". We never see your Google password.</li>
     <li><b>Mobile number:</b> the number you verify with a one-time password (OTP) sent by WhatsApp or SMS the first time you sign in.</li>
     <li><b>Owners:</b> property details you enter (title, type, size, price, commission, address, map location, description, photos) and the contact name, phone, alternate phone, email and preferred contact time you add to a listing.</li>
-    <li><b>Agents:</b> name, agency, city, email, PAN, the last four digits of your Aadhaar (we never store the full number), RERA details, office name, address and map location, inspection slot, and images of your PAN card, Aadhaar, RERA certificate and office, which you upload for verification.</li>
+    <li><b>Agents:</b> name, agency, city and email, which you enter in your agent profile.</li>
     <li><b>Activity:</b> leads an agent sends on a listing, listings marked sold, and admin decisions on agent applications.</li>
     <li><b>Technical data:</b> IP address and basic request logs, used to keep the service secure and to limit abuse. We use a login token stored in your browser to keep you signed in. We do not use advertising cookies.</li>
   </ul>
@@ -943,7 +941,7 @@ function privacyView(){
   <ul>
     <li>To create your account and sign you in, and to confirm that your mobile number is yours.</li>
     <li>To show owners' listings to approved agents, and to let agents contact owners about buyers.</li>
-    <li>To verify agents (KYC) before they can see listings.</li>
+    <li>To approve agents before they can see listings.</li>
     <li>To prevent fraud, spam and misuse, and to keep Brokeo secure.</li>
     <li>To reply to your questions and handle complaints.</li>
   </ul>
@@ -952,8 +950,7 @@ function privacyView(){
   <h2>3. Who can see your data</h2>
   <ul>
     <li><b>Owners' listings and contact details</b> are visible only to agents who have been approved by our team. Other owners cannot see your listing. Listing photos are served from unguessable links.</li>
-    <li><b>Agent KYC documents</b> are visible only to our verification team.</li>
-    <li><b>An owner sees</b> an agent's name, agency, city, RERA number, office name and phone when that agent submits a lead on the owner's listing.</li>
+        <li><b>An owner sees</b> an agent's name, agency, city and phone when that agent submits a lead on the owner's listing.</li>
   </ul>
 
   <h2>4. Service providers we use</h2>
@@ -961,7 +958,7 @@ function privacyView(){
   <ul>
     <li><b>Google</b> for sign-in.</li>
     <li><b>Fast2SMS</b> to deliver OTP messages to your mobile number.</li>
-    <li><b>Neon</b> for our database (including uploaded photos and documents).</li>
+    <li><b>Neon</b> for our database (including uploaded listing photos).</li>
   </ul>
   <p>These providers may process data on servers outside India. We may also disclose data if required by law or a court order.</p>
 
@@ -969,7 +966,7 @@ function privacyView(){
   <p>We keep your account data while your account is active. Listings you delete are removed from the website. Sold-listing records and leads may be kept for a limited period for dispute handling. OTPs expire after 5 minutes and are stored only as a one-way hash. We delete or anonymise your data when you ask us to delete your account, unless the law requires us to keep it.</p>
 
   <h2>6. How we protect it</h2>
-  <p>We use HTTPS, signed login tokens, role-based access (owners, agents and our admin team see different things), hashed OTPs, and rate limits on sign-in. KYC documents are never public and can be opened only by a logged-in admin. No online service is completely secure, so please keep your Google account safe and never share an OTP.</p>
+  <p>We use HTTPS, signed login tokens, role-based access (owners, agents and our admin team see different things), hashed OTPs, and rate limits on sign-in. No online service is completely secure, so please keep your Google account safe and never share an OTP.</p>
 
   <h2>7. Your rights</h2>
   <p>You can ask us to access, correct or delete your personal data, to withdraw your consent, and to nominate someone to exercise these rights for you. Withdrawing consent or deleting your data means we can no longer provide the service to you. Write to us at <a href="mailto:${MAIL}">${MAIL}</a> and we will respond within a reasonable time. If you are not satisfied, you may complain to the Data Protection Board of India.</p>
@@ -1037,7 +1034,7 @@ function ownerAdd(){
   $('#tab-body').innerHTML=`
   ${p?`<div class="note info" style="margin-bottom:18px">${ic('edit')}<span>Editing <b>${esc(p.title)}</b></span></div>`:''}
   <form id="pform" novalidate>
-    <div class="card form-card"><h3><span class="num">1</span> Property details</h3><p class="sub">The basics verified agents will see first.</p>
+    <div class="card form-card"><h3><span class="num">1</span> Property details</h3><p class="sub">The basics approved agents will see first.</p>
       <div class="g2">
         <div class="field full"><label for="f-ptitle">Property title <span class="req">*</span></label><input id="f-ptitle" name="ptitle" maxlength="90" placeholder="e.g. 3BHK east-facing flat near the metro"></div>
         <div class="field"><label for="f-ptype">Property type <span class="req">*</span></label><select id="f-ptype" name="ptype">${opt(TYPES,p?.type)}</select></div>
@@ -1071,7 +1068,7 @@ function ownerAdd(){
       <label class="drop"><input type="file" id="photos" accept="image/*" multiple>${ic('camera')}<b>Upload photos</b><span class="hint">JPG or PNG, compressed automatically</span></label>
       <div class="thumbs" id="thumbs"></div></div>
 
-    <div class="card form-card"><h3><span class="num">5</span> Your contact details</h3><p class="sub">Shared only with verified agents who confirm they have a buyer for this property.</p>
+    <div class="card form-card"><h3><span class="num">5</span> Your contact details</h3><p class="sub">Shared only with approved agents who confirm they have a buyer for this property.</p>
       <div class="g2">
         <div class="field"><label for="f-cname">Contact name <span class="req">*</span></label><input id="f-cname" name="cname" maxlength="60" placeholder="Your full name"></div>
         <div class="field"><label for="f-cphone">Contact number <span class="req">*</span></label><input id="f-cphone" name="cphone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile"></div>
@@ -1153,7 +1150,7 @@ function delProp(id){
 
 function ownerRequests(){
   const leads=[...D.leads].sort((a,b)=>b.createdAt-a.createdAt);
-  if(!leads.length)return $('#tab-body').innerHTML=emptyBox('inbox','No agent requests yet','When a verified agent has a buyer for your property, they\'ll appear here with their verified details.');
+  if(!leads.length)return $('#tab-body').innerHTML=emptyBox('inbox','No agent requests yet','When an approved agent has a buyer for your property, they\'ll appear here with their verified details.');
   const st={interested:'<span class="badge info">New request</span>',closed:'<span class="badge ok">Sold via this agent</span>',lost:'<span class="badge">Closed</span>'};
   $('#tab-body').innerHTML=`<div class="list">${leads.map(l=>{const p=D.props.find(x=>x.id===l.propertyId),a=l.agent;if(!p||!a)return'';return`
     <div class="row-card">
@@ -1215,20 +1212,20 @@ function detailHTML(p,mode,lead){
 function mountGallery(){$$('.gthumbs img').forEach(t=>t.onclick=()=>{$('#gmain').innerHTML=`<img src="${t.src}" alt="">`;$$('.gthumbs img').forEach(x=>x.classList.toggle('on',x===t))})}
 function ownerLeadInfo(p){
   const n=D.leads.filter(l=>l.propertyId===p.id&&l.status!=='removed').length;
-  return`<div class="note info" style="margin-top:20px">${ic('users')}<span><b>${n}</b> verified agent${n===1?' has':'s have'} a buyer for this property. ${n?'<button class="link" onclick="closeModal();ownerTab(\'requests\')">See agent requests</button>':'They\'ll appear under Agent requests.'}</span></div>
+  return`<div class="note info" style="margin-top:20px">${ic('users')}<span><b>${n}</b> approved agent${n===1?' has':'s have'} a buyer for this property. ${n?'<button class="link" onclick="closeModal();ownerTab(\'requests\')">See agent requests</button>':'They\'ll appear under Agent requests.'}</span></div>
   ${p.status==='sold'&&p.soldTo?`<div class="note" style="margin-top:10px">${ic('award')}<span>Sold via ${esc(D.leads.find(l=>l.agent.phone===p.soldTo)?.agent.name||'agent')}. Commission ${inr(p.soldCommission)}.</span></div>`:''}`;
 }
 function buyerForm(){
   return`<div class="buyer">
     <h4>Have a buyer for this property?</h4>
-    <p>Tell the owner briefly about your buyer. You'll see the owner's number, and the owner will see your verified profile.</p>
+    <p>Tell the owner briefly about your buyer. You'll see the owner's number, and the owner will see your profile.</p>
     <textarea class="in" id="bnote" rows="3" maxlength="500" placeholder="e.g. Family buyer, budget ₹80–85 L, home loan pre-approved, wants a site visit this weekend"></textarea>
     <button class="btn btn-t block lg" id="havebuyer" style="margin-top:14px">${ic('lock')} I have a buyer, show the owner's number</button>
   </div>`;
 }
 function contactBox(p,lead){
   const c=p.contact,a=D.me;
-  const msg=encodeURIComponent(`Hi ${c.name}, I'm ${a.name}, a verified agent on Brokeo. I have a buyer for your property "${p.title}".`);
+  const msg=encodeURIComponent(`Hi ${c.name}, I'm ${a.name}, an approved agent on Brokeo. I have a buyer for your property "${p.title}".`);
   return`<div class="contact-box grain">
     <div class="lead-tag"><b>Owner contact</b><span class="badge ok">${ic('check')} Lead shared ${fmtDate(lead.createdAt)}</span></div>
     <div class="name">${esc(c.name)}</div>
@@ -1247,7 +1244,7 @@ function contactBox(p,lead){
 }
 
 /* =====================================================================
-   AGENT PORTAL: KYC, then verification, then access to listings
+   AGENT PORTAL: profile, then approval by the Brokeo team, then access to listings
    ===================================================================== */
 async function agentDash(){
   const t=newView();
@@ -1256,135 +1253,65 @@ async function agentDash(){
   if(!live(t))return;
   const a=D.me;
   $('#app').innerHTML=`<section class="dash agent" id="agent-wrap"></section>`;
-  if(a.status==='new'||state.kycEdit)return agentKyc(a);
+  if(a.status==='new'||state.editProfile)return agentProfileForm(a);
   if(a.status!=='approved')return agentPending(a);
   return agentHome(a);
 }
 
-function agentKyc(a){
-  const on=k=>a.docs&&a.docs[k]?'on-file':null,docs={panDoc:on('panDoc'),aadhaarDoc:on('aadhaarDoc'),reraDoc:on('reraDoc'),officePhoto:on('officePhoto')};
-  let office=a.officeLat!=null?{lat:a.officeLat,lng:a.officeLng}:null,mapReady=false;
-  const fileRow=(key,label,req)=>`<div class="field"><label for="doc-${key}">${label} ${req?'<span class="req">*</span>':''}</label>
-    <div class="file-row"><input id="doc-${key}" type="file" accept="image/*" data-key="${key}"><span class="file-ok" id="ok-${key}">${docs[key]?'Uploaded':''}</span></div>
-    <span class="hint">A clear photo or scan, JPG or PNG</span></div>`;
+function agentProfileForm(a){
   $('#agent-wrap').innerHTML=`
-  ${banner('id','Agent portal · KYC','Verify your identity',`<span>${ic('phone')} ${fmtPh(session.phone)}</span><span>${ic('lock')} Listings unlock after verification. Agents with RERA are checked from documents; agents without RERA get an office visit.</span>`,a.status!=='new'?'<button class="btn btn-glass" id="kcancel">Cancel</button>':'')}
+  ${banner('users','Agent portal','Set up your agent profile',`<span>${ic('phone')} ${fmtPh(session.phone)}</span><span>${ic('lock')} Listings unlock after the Brokeo team approves your account.</span>`,a.status!=='new'?'<button class="btn btn-glass" id="kcancel">Cancel</button>':'')}
   <div class="wrap dash-body">
   <form id="kform" novalidate>
-    <div class="card form-card"><h3><span class="num">1</span> Personal and business details</h3><p class="sub">Owners see these details when you contact them.</p>
+    <div class="card form-card"><h3><span class="num">1</span> Your details</h3><p class="sub">Owners see these details when you contact them.</p>
       <div class="g2">
-        <div class="field"><label for="k-name">Full name (as on PAN) <span class="req">*</span></label><input id="k-name" name="name" maxlength="60"></div>
+        <div class="field"><label for="k-name">Full name <span class="req">*</span></label><input id="k-name" name="name" maxlength="60"></div>
         <div class="field"><label for="k-email">Email</label><input id="k-email" name="email" type="email" maxlength="80"></div>
         <div class="field"><label for="k-agency">Agency / firm name</label><input id="k-agency" name="agency" maxlength="80" placeholder="Leave blank if you're independent"></div>
         <div class="field"><label for="k-city">City you work in <span class="req">*</span></label><input id="k-city" name="city" maxlength="60" placeholder="e.g. Hyderabad"></div>
       </div></div>
-    <div class="card form-card"><h3><span class="num">2</span> PAN card</h3><p class="sub">Required for every agent.</p>
-      <div class="g2"><div class="field"><label for="k-pan">PAN number <span class="req">*</span></label><input id="k-pan" name="pan" maxlength="10" placeholder="ABCDE1234F" style="letter-spacing:.14em"></div>${fileRow('panDoc','Upload PAN card',1)}</div></div>
-    <div class="card form-card"><h3><span class="num">3</span> Aadhaar card</h3><p class="sub">Required. Only the last 4 digits are kept, and the number is masked everywhere.</p>
-      <div class="g2"><div class="field"><label for="k-aadhaar">Aadhaar number <span class="req">*</span></label><input id="k-aadhaar" name="aadhaar" inputmode="numeric" maxlength="14" placeholder="XXXX XXXX XXXX" style="letter-spacing:.14em"></div>${fileRow('aadhaarDoc','Upload Aadhaar card',1)}</div></div>
-    <div class="card form-card"><h3><span class="num">4</span> RERA registration</h3><p class="sub">Do you hold a RERA agent registration certificate?</p>
-      <div class="seg">
-        <label><input type="radio" name="rera" value="yes"><span>Yes, I have RERA<small>Upload the certificate. We verify it from documents.</small></span></label>
-        <label><input type="radio" name="rera" value="no"><span>No, I don't have RERA<small>Share your office location. Our team visits it.</small></span></label>
-      </div>
-      <div id="rera-yes" hidden style="margin-top:20px"><div class="g2">
-        <div class="field"><label for="k-reraNo">RERA registration number <span class="req">*</span></label><input id="k-reraNo" name="reraNo" maxlength="30" placeholder="e.g. A02500002345"></div>
-        <div class="field"><label for="k-reraState">Registered state <span class="req">*</span></label><select id="k-reraState" name="reraState"><option value="">Select a state</option>${STATES.map(s=>`<option>${s}</option>`).join('')}</select></div>
-        ${fileRow('reraDoc','Upload RERA certificate',1)}
-      </div></div>
-      <div id="rera-no" hidden style="margin-top:20px">
-        <div class="note" style="margin-bottom:18px">${ic('building')}<span>Without RERA, you get access only after our team visits your real-estate office.</span></div>
-        <div class="g2">
-          <div class="field"><label for="k-officeName">Office name</label><input id="k-officeName" name="officeName" maxlength="80" placeholder="e.g. Sai Realty"></div>
-          ${fileRow('officePhoto','Office photo (with signboard)',0)}
-          <div class="field full"><label for="k-officeAddress">Office address <span class="req">*</span></label><input id="k-officeAddress" name="officeAddress" maxlength="200" placeholder="Door number, street, area, city, pincode"></div>
-        </div>
-        <label class="lbl" style="margin-top:18px">Office location <span class="req">*</span></label>
-        <div id="o-map" class="map"></div>${locBar('o')}
-        <div class="g2" style="margin-top:18px">
-          <div class="field"><label for="k-inspDate">Preferred inspection date <span class="req">*</span></label><input id="k-inspDate" name="inspDate" type="date" min="${today()}"></div>
-          <div class="field"><label for="k-inspSlot">Preferred time</label><select id="k-inspSlot" name="inspSlot"><option>10 AM – 12 PM</option><option>12 PM – 2 PM</option><option>2 PM – 4 PM</option><option>4 PM – 6 PM</option></select></div>
-        </div>
-      </div></div>
-    <div class="card form-card"><label class="check"><input type="checkbox" name="agree"><span>I confirm these documents are genuine and belong to me. I agree to Brokeo's verification and will contact owners only for genuine buyers.</span></label></div>
-    <div class="form-actions"><button class="btn btn-t lg" type="submit">${ic('send')} Submit for verification</button></div>
+    <div class="card form-card"><label class="check"><input type="checkbox" name="agree"><span>I agree to contact owners only for genuine buyers.</span></label></div>
+    <div class="form-actions"><button class="btn btn-t lg" type="submit">${ic('send')} Submit for approval</button></div>
   </form></div>`;
 
   const k=$('#kform'),el=n=>k.elements.namedItem(n),val=n=>(el(n).value||'').trim();
-  Object.entries({name:a.name,email:a.email,agency:a.agency,city:a.city,pan:a.pan,reraNo:a.reraNo,reraState:a.reraState,officeName:a.officeName,officeAddress:a.officeAddress,inspDate:a.inspDate,inspSlot:a.inspSlot}).forEach(([n,v])=>{if(v)el(n).value=v});
-  if(a.status!=='new')k.querySelector(`input[name=rera][value=${a.hasRera?'yes':'no'}]`).checked=true;
-  if(a.aadhaarMasked)el('aadhaar').placeholder='Re-enter (on file: '+a.aadhaarMasked+')';
-  el('pan').oninput=e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10);
-  el('aadhaar').oninput=e=>{const d=e.target.value.replace(/\D/g,'').slice(0,12);e.target.value=d.replace(/(\d{4})(?=\d)/g,'$1 ')};
-  if($('#kcancel'))$('#kcancel').onclick=()=>{state.kycEdit=false;agentDash()};
-
-  const toggle=()=>{
-    const v=k.querySelector('input[name=rera]:checked')?.value;
-    $('#rera-yes').hidden=v!=='yes';$('#rera-no').hidden=v!=='no';
-    if(v==='no'&&!mapReady){mapReady=true;wireLocation('o',office,'Office',x=>office=x)}
-  };
-  $$('input[name=rera]',k).forEach(r=>r.onchange=toggle);toggle();
-
-  $$('input[type=file][data-key]',k).forEach(inp=>inp.onchange=async()=>{
-    const key=inp.dataset.key,file=inp.files[0];if(!file)return;
-    try{docs[key]=await readFile(file,{maxW:1400,quality:.75});$('#ok-'+key).textContent='Uploaded'}
-    catch(err){inp.value='';toast(err.message,'error')}
-  });
+  Object.entries({name:a.name,email:a.email,agency:a.agency,city:a.city}).forEach(([n,v])=>{if(v)el(n).value=v});
+  if($('#kcancel'))$('#kcancel').onclick=()=>{state.editProfile=false;agentDash()};
 
   k.onsubmit=async e=>{
     e.preventDefault();const err=m=>toast(m,'error');
-    const rera=k.querySelector('input[name=rera]:checked')?.value,pan=val('pan'),aad=val('aadhaar').replace(/\s/g,'');
     if(val('name').length<3)return err('Enter your full name');
     if(val('email')&&!EMAIL.test(val('email')))return err('Enter a valid email');
     if(!val('city'))return err('Enter the city you work in');
-    if(!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan))return err('Enter a valid PAN, like ABCDE1234F');
-    if(!docs.panDoc)return err('Upload your PAN card');
-    if(!/^[2-9]\d{11}$/.test(aad))return err('Enter a valid 12-digit Aadhaar number');
-    if(!docs.aadhaarDoc)return err('Upload your Aadhaar card');
-    if(!rera)return err('Tell us whether you hold a RERA certificate');
-    if(rera==='yes'){
-      if(!/^[A-Za-z0-9\/\-]{6,30}$/.test(val('reraNo')))return err('Enter a valid RERA registration number');
-      if(!val('reraState'))return err('Select your RERA state');
-      if(!docs.reraDoc)return err('Upload your RERA certificate');
-    }else{
-      if(val('officeAddress').length<10)return err('Enter your full office address');
-      if(!office)return err('Pin your office location (paste coordinates or tap the map)');
-      if(!val('inspDate')||val('inspDate')<today())return err('Pick an inspection date from today onwards');
-    }
     if(!el('agree').checked)return err('Please accept the declaration');
-    const send=x=>typeof x==='string'&&x.startsWith('data:')?x:undefined;
-    const body={name:val('name'),email:val('email'),agency:val('agency'),city:val('city'),pan,aadhaar:aad,hasRera:rera==='yes',panDoc:send(docs.panDoc),aadhaarDoc:send(docs.aadhaarDoc)};
-    if(rera==='yes')Object.assign(body,{reraNo:val('reraNo').toUpperCase(),reraState:val('reraState'),reraDoc:send(docs.reraDoc)});
-    else Object.assign(body,{officeName:val('officeName'),officeAddress:val('officeAddress'),officeLat:office.lat,officeLng:office.lng,officePhoto:send(docs.officePhoto),inspDate:val('inspDate'),inspSlot:val('inspSlot')});
     const sb=k.querySelector('button[type=submit]');sb.disabled=true;
-    try{await api('POST','/agent/kyc',body)}catch(ex){sb.disabled=false;return fail(ex)}
-    state.kycEdit=false;toast('KYC submitted for verification','success');agentDash();
+    try{await api('POST','/agent/profile',{name:val('name'),email:val('email'),agency:val('agency'),city:val('city')})}catch(ex){sb.disabled=false;return fail(ex)}
+    state.editProfile=false;toast('Submitted for approval','success');agentDash();
   };
 }
 
 function agentPending(a){
-  const insp=a.status==='pending_inspection'||(!a.hasRera&&a.status==='rejected'),rej=a.status==='rejected';
+  const rej=a.status==='rejected';
   $('#agent-wrap').innerHTML=`
-  ${banner('users','Agent portal','Verification status',`<span>${ic('phone')} ${fmtPh(session.phone)}</span>`)}
+  ${banner('users','Agent portal','Approval status',`<span>${ic('phone')} ${fmtPh(session.phone)}</span>`)}
   <div class="wrap dash-body">
   <div class="card status-card">
-    <div class="status-ic ${rej?'bad':''}">${ic(rej?'alert':insp?'building':'id')}</div>
-    <h2>${rej?'Verification unsuccessful':insp?'Office inspection pending':'Documents under review'}</h2>
-    <p class="muted" style="max-width:560px;margin:10px auto 0">${rej?'Check the note below, fix the issue and resubmit.':insp?`Our verification team will visit <b>${esc(a.officeName||'your office')}</b> at ${esc(a.officeAddress)} in your preferred slot (<b>${esc(slotText(a))}</b>). You get access to listings after a successful inspection.`:`We're checking your PAN, Aadhaar and RERA certificate <b>${esc(a.reraNo)}</b> (${esc(a.reraState)}). This usually takes 24 to 48 hours.`}</p>
+    <div class="status-ic ${rej?'bad':''}">${ic(rej?'alert':'clock')}</div>
+    <h2>${rej?'Application not approved':'Awaiting approval'}</h2>
+    <p class="muted" style="max-width:560px;margin:10px auto 0">${rej?'Check the note below, update your details and resubmit.':'Our team is reviewing your profile. This usually takes 24 to 48 hours.'}</p>
     <div class="timeline">
-      <div class="tl done"><i>${ic('check')}</i>KYC submitted</div>
-      <div class="tl ${rej?'bad':'now'}"><i>${rej?ic('x'):'2'}</i>${insp?'Office inspection':'Document check'}</div>
+      <div class="tl done"><i>${ic('check')}</i>Profile submitted</div>
+      <div class="tl ${rej?'bad':'now'}"><i>${rej?ic('x'):'2'}</i>Team review</div>
       <div class="tl"><i>3</i>Access granted</div>
     </div>
     ${rej&&a.note?`<div class="note err" style="margin-bottom:18px">${ic('alert')}<span><b>Reason:</b> ${esc(a.note)}</span></div>`:''}
     <div class="kv" style="text-align:left">
-      <div><small>Name</small><b>${esc(a.name)}</b></div><div><small>PAN</small><b>${esc(a.pan)}</b></div><div><small>Aadhaar</small><b>${esc(a.aadhaarMasked)}</b></div>
-      ${a.hasRera?`<div><small>RERA</small><b>${esc(a.reraNo)}</b></div>`:`<div><small>Inspection slot</small><b>${esc(slotText(a))}</b></div>`}
+      <div><small>Name</small><b>${esc(a.name)}</b></div><div><small>Agency</small><b>${esc(a.agency||'Independent')}</b></div><div><small>City</small><b>${esc(a.city)}</b></div>
     </div>
-    <button class="btn ${rej?'btn-t':'btn-ghost'}" id="kedit">${ic('edit')} ${rej?'Edit and resubmit':'Edit submission'}</button>
+    <button class="btn ${rej?'btn-t':'btn-ghost'}" id="kedit">${ic('edit')} ${rej?'Edit and resubmit':'Edit details'}</button>
     <p class="hint" style="margin-top:20px">Property listings stay hidden until your account is approved.</p>
   </div></div>`;
-  $('#kedit').onclick=()=>{state.kycEdit=true;agentDash()};
+  $('#kedit').onclick=()=>{state.editProfile=true;agentDash()};
 }
 
 async function agentHome(a){
@@ -1487,8 +1414,6 @@ function agentProfile(){
     <div class="kv">
       <div><small>Mobile</small><b>${fmtPh(a.phone)}</b></div><div><small>Email</small><b>${esc(a.email||'—')}</b></div>
       <div><small>Agency</small><b>${esc(a.agency||'Independent')}</b></div><div><small>City</small><b>${esc(a.city)}</b></div>
-      <div><small>PAN</small><b>${esc(a.pan)}</b></div><div><small>Aadhaar</small><b>${esc(a.aadhaarMasked)}</b></div>
-      ${a.hasRera?`<div><small>RERA</small><b>${esc(a.reraNo)} (${esc(a.reraState)})</b></div>`:`<div><small>Office</small><b>${esc(a.officeAddress)}</b></div>`}
       <div><small>Approved on</small><b>${fmtDate(a.approvedAt)}</b></div>
     </div>
     <button class="btn btn-ghost" onclick="logout()">Log out</button></div>`;
@@ -1496,13 +1421,13 @@ function agentProfile(){
 
 /* =====================================================================
    VERIFICATION DESK (admin): approve agents after a document check or
-   an office inspection. Logs in with the admin password checked by the server.
+   Logs in with the admin password checked by the server.
    ===================================================================== */
 async function adminView(){
   const t=newView();
   if(session?.role!=='admin'){
     $('#app').innerHTML=`<section class="auth admin"><div class="auth-card">
-      <div class="auth-side grain"><div class="logo">BROKE<span class="o">O</span>.</div><h2>Verification desk</h2><p>For the Brokeo verification team.</p><ul><li>${ic('check')}<span>Check PAN, Aadhaar and RERA documents</span></li><li>${ic('check')}<span>Approve agents after an office inspection</span></li><li>${ic('check')}<span>Revoke access when needed</span></li></ul></div>
+      <div class="auth-side grain"><div class="logo">BROKE<span class="o">O</span>.</div><h2>Admin desk</h2><p>For the Brokeo team.</p><ul><li>${ic('check')}<span>Review agent sign-ups</span></li><li>${ic('check')}<span>Approve or reject agents</span></li><li>${ic('check')}<span>Revoke access when needed</span></li></ul></div>
       <div class="auth-main"><h3>Admin login</h3><p class="sub">Enter the team password.</p>
         <label class="lbl" for="apass">Password</label><input class="in" id="apass" type="password" placeholder="Enter password" autocomplete="current-password" style="margin-bottom:18px">
         <button class="btn btn-dark block lg" id="alog">Log in</button>
@@ -1510,7 +1435,7 @@ async function adminView(){
     const login=async()=>{
       const pw=$('#apass').value;if(!pw)return toast('Enter the password','error');
       const b=$('#alog');b.disabled=true;
-      try{const r=await api('POST','/auth/admin/login',{password:pw});setSession({role:'admin',token:r.token});toast('Welcome to the verification desk','success');renderNav();adminView()}
+      try{const r=await api('POST','/auth/admin/login',{password:pw});setSession({role:'admin',token:r.token});toast('Welcome to the admin desk','success');renderNav();adminView()}
       catch(e){b.disabled=false;fail(e)}
     };
     $('#alog').onclick=login;
@@ -1522,12 +1447,12 @@ async function adminView(){
   try{[agents,stats,props,users]=await Promise.all([api('GET','/admin/agents'),api('GET','/admin/stats'),api('GET','/admin/properties'),api('GET','/admin/users')])}catch(e){if(live(t))fail(e);return}
   if(!live(t))return;
   D.agents=agents;D.adminProps=props;D.users=users;
-  const pending=agents.filter(a=>a.status==='pending_docs'||a.status==='pending_inspection');
+  const pending=agents.filter(a=>a.status==='pending');
   $('#app').innerHTML=`<section class="dash admin">
-    ${banner('shield','Admin','Verification desk','<span>Approve agents after a document check (RERA) or an office inspection (non-RERA).</span>')}
+    ${banner('shield','Admin','Admin desk','<span>Review agent sign-ups and approve the ones who can see listings.</span>')}
     <div class="wrap dash-body">
     <div class="stats">
-      <div class="stat"><small>${ic('clock')} Pending verification</small><b>${pending.length}</b></div>
+      <div class="stat"><small>${ic('clock')} Pending approval</small><b>${pending.length}</b></div>
       <div class="stat"><small>${ic('shield')} Approved agents</small><b>${stats.approvedAgents}</b></div>
       <div class="stat"><small>${ic('home')} Active listings</small><b>${stats.activeListings}</b></div>
       <div class="stat"><small>${ic('award')} Properties sold</small><b>${stats.soldProperties}</b></div>
@@ -1553,7 +1478,7 @@ async function adminView(){
       $('#lsearch').oninput=fill;fill();return;
     }
     const list=tb==='pending'?pending:agents;
-    $('#tab-body').innerHTML=list.length?list.map(a=>adminCard(a)).join(''):emptyBox('shield',tb==='pending'?'Nothing to verify':'No agents yet',tb==='pending'?'Every agent application has been processed.':'Agents appear here after they submit KYC.')};
+    $('#tab-body').innerHTML=list.length?list.map(a=>adminCard(a)).join(''):emptyBox('shield',tb==='pending'?'Nothing to approve':'No agents yet',tb==='pending'?'Every agent application has been processed.':'Agents appear here after they submit their profile.')};
   bindTabs(show);show(state.adminTab);
 }
 function adminListing(p){
@@ -1586,25 +1511,17 @@ function removeListing(id){
   confirmBox('Delete this listing?',`"${esc(p?.title)}" will be removed for the owner and all agents. This cannot be undone.`,'Delete',async()=>{try{await api('DELETE','/admin/properties/'+id);toast('Listing deleted');adminView()}catch(e){fail(e)}},true);
 }
 function adminCard(a){
-  const pend=a.status==='pending_docs'||a.status==='pending_inspection';
+  const pend=a.status==='pending';
   return`<div class="card" style="margin-bottom:16px">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
       <div style="display:flex;gap:14px;align-items:center"><div class="avatar">${esc(initials(a.name))}</div><div><h3 style="font-size:21px">${esc(a.name)}</h3><p class="row-sub">${fmtPh(a.phone)}. ${esc(a.agency||'Independent')}, ${esc(a.city)}. Submitted ${fmtDate(a.submittedAt)}.</p></div></div>
-      <div>${statusBadge(a)} ${a.hasRera?'<span class="badge info">RERA agent</span>':'<span class="badge info">Non-RERA, needs inspection</span>'}</div>
+      <div>${statusBadge(a)}</div>
     </div>
     <div class="kv">
-      <div><small>PAN</small><b>${esc(a.pan)}</b></div><div><small>Aadhaar</small><b>${esc(a.aadhaarMasked)}</b></div>
-      ${a.hasRera?`<div><small>RERA number</small><b>${esc(a.reraNo)}</b></div><div><small>RERA state</small><b>${esc(a.reraState)}</b></div>`
-        :`<div style="grid-column:span 2"><small>Office to inspect</small><b>${esc(a.officeName?a.officeName+', ':'')}${esc(a.officeAddress)}</b></div><div><small>Preferred slot</small><b>${esc(slotText(a))}</b></div>`}
+      <div><small>Email</small><b>${esc(a.email||'—')}</b></div><div><small>Agency</small><b>${esc(a.agency||'Independent')}</b></div><div><small>City</small><b>${esc(a.city)}</b></div>
     </div>
-    <div class="pactions">
-      <button class="btn btn-ghost sm" onclick="viewDoc('${a.phone}','panDoc')">${ic('id')} PAN card</button>
-      <button class="btn btn-ghost sm" onclick="viewDoc('${a.phone}','aadhaarDoc')">${ic('id')} Aadhaar card</button>
-      ${a.hasRera?`<button class="btn btn-ghost sm" onclick="viewDoc('${a.phone}','reraDoc')">${ic('file')} RERA certificate</button>`
-        :`${a.docs&&a.docs.officePhoto?`<button class="btn btn-ghost sm" onclick="viewDoc('${a.phone}','officePhoto')">${ic('camera')} Office photo</button>`:''}<a class="btn btn-ghost sm" target="_blank" rel="noopener" href="${mapsUrl(a.officeLat,a.officeLng)}">${ic('pin')} Office on map</a>`}
-    </div>
-    ${pend?`<div class="field" style="margin-top:18px"><label for="note-${a.phone}">Note to the agent (required to reject)</label><textarea id="note-${a.phone}" maxlength="300" placeholder="e.g. The PAN photo is blurry. Please upload it again."></textarea></div>
-      <div class="form-actions" style="margin-top:14px"><button class="btn btn-danger sm" onclick="rejectAgent('${a.phone}')">${ic('x')} Reject</button><button class="btn btn-ok sm" onclick="approveAgent('${a.phone}')">${ic('check')} ${a.hasRera?'Documents verified, approve':'Inspection passed, approve'}</button></div>`
+    ${pend?`<div class="field" style="margin-top:18px"><label for="note-${a.phone}">Note to the agent (required to reject)</label><textarea id="note-${a.phone}" maxlength="300" placeholder="e.g. Please enter your full name and the city you work in."></textarea></div>
+      <div class="form-actions" style="margin-top:14px"><button class="btn btn-danger sm" onclick="rejectAgent('${a.phone}')">${ic('x')} Reject</button><button class="btn btn-ok sm" onclick="approveAgent('${a.phone}')">${ic('check')} Approve</button></div>`
       :a.status==='approved'?`<div class="form-actions" style="margin-top:14px"><button class="btn btn-danger sm" onclick="revokeAgent('${a.phone}')">Revoke access</button></div>`
       :a.note?`<div class="note err" style="margin-top:14px">${ic('alert')}<span><b>Note:</b> ${esc(a.note)}</span></div>`:''}
   </div>`;
@@ -1614,15 +1531,6 @@ async function adminAct(path,body,msg){try{await api('POST',path,body);toast(msg
 function approveAgent(ph){if(!adminOnly())return;adminAct('/admin/agents/'+ph+'/approve',{},'Agent approved. They can now see listings.')}
 function rejectAgent(ph){if(!adminOnly())return;const n=$('#note-'+ph).value.trim();if(n.length<5)return toast('Write a short reason so the agent can fix it','error');adminAct('/admin/agents/'+ph+'/reject',{note:n},'Application rejected')}
 function revokeAgent(ph){if(!adminOnly())return;const a=D.agents.find(x=>x.phone===ph);confirmBox('Revoke access?',`${esc(a?.name)} will no longer see any listings.`,'Revoke',()=>adminAct('/admin/agents/'+ph+'/revoke',{},'Access revoked'),true)}
-async function viewDoc(ph,key){
-  if(!adminOnly())return;
-  try{
-    const res=await fetch('/api/admin/agents/'+ph+'/docs/'+key,{headers:{Authorization:'Bearer '+session.token}});
-    if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||'Could not open the document');
-    const url=URL.createObjectURL(await res.blob()),a=D.agents.find(x=>x.phone===ph);
-    openModal(`<div class="mpad"><h3 class="m-title">${DOCNAME[key]}: ${esc(a?.name)}</h3><img src="${url}" alt="" style="border-radius:14px;width:100%;margin-top:10px"></div>`);
-  }catch(e){fail(e)}
-}
 
 /* hold (or tap) the hero illustration: it enlarges, animates and shows a short real-estate fact */
 (function(){
