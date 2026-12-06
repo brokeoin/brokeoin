@@ -2,7 +2,7 @@
 
 - `public/index.html` is the website. It talks to the API with `fetch('/api/...')` (same origin, no CORS).
 - `api/index.js` + `src/` is the Express API. On Vercel it runs as one serverless function.
-- Data is stored in **Postgres** (tables are created automatically on the first request). Listing photos and KYC documents are stored in the same database (`files` table), because Vercel has no persistent disk.
+- Data is stored in **Postgres** (tables are created automatically on the first request). Listing photos are stored in the same database (`files` table), because Vercel has no persistent disk.
 - No OTP or admin password is shown on the website any more. Login is **Google sign-in**. A new Google account verifies a mobile number **once** with an OTP sent by SMS (Fast2SMS) or WhatsApp (Meta Cloud API); after that, Google sign-in alone logs the person in. OTPs are generated and checked on the server.
 
 ## Deploy on Vercel
@@ -23,7 +23,7 @@
    | `WHATSAPP_PHONE_NUMBER_ID` | the *Phone number ID* from WhatsApp > API Setup |
    | `WHATSAPP_TEMPLATE_NAME` | name of your approved *Authentication* template |
    | `WHATSAPP_TEMPLATE_LANG` | language the template was approved in, e.g. `en_US` |
-4. Deploy. Open `https://your-project.vercel.app` (owner/agent login) and `/#admin` (verification desk).
+4. Deploy. Open `https://your-project.vercel.app` (owner/agent login) and `/#admin` (admin desk).
 
 ### Google login
 1. Google Cloud Console > APIs & Services > **OAuth consent screen**: set app name, support email, and publish the app (status *In production*) so anyone can sign in.
@@ -53,7 +53,23 @@ npm start                # http://localhost:3000 (with OTP_CHANNEL=console the O
 ```
 
 ## Limits to know about
-- Vercel rejects request bodies over 4.5 MB. The site compresses photos and KYC scans in the browser, so normal use stays well under this.
+- Vercel rejects request bodies over 4.5 MB. The site compresses photos in the browser, so normal use stays well under this.
 - Rate limits are counted per server instance (serverless), so they are a soft guard. OTP attempt limits and cooldowns are stored in the database and are exact.
-- PAN numbers are stored as plain text and KYC images are stored unencrypted in Postgres. Get advice on India's DPDP Act before collecting real KYC data.
-- Not run end to end in the sandbox where this was assembled (no network to install packages). Test each role once after deploying: owner, agent (submit KYC), admin (approve), agent again.
+- Not run end to end in the sandbox where this was assembled (no network to install packages). Test each role once after deploying: owner, agent (submit profile), admin (approve), agent again.
+
+## Agents (no KYC)
+Agents do **not** upload any identity or business documents. After Google sign-in and the one-time mobile OTP, an agent enters name, agency and city. The admin approves or rejects them on `/#admin`, and only approved agents can see owners' listings.
+
+### One-time cleanup of old KYC data (optional)
+If agents submitted PAN, Aadhaar or other documents before this change, that data is still in your database. To delete it, open the Neon **SQL Editor** and run:
+
+```sql
+DELETE FROM files WHERE kind = 'kyc';
+ALTER TABLE agents
+  DROP COLUMN IF EXISTS pan, DROP COLUMN IF EXISTS aadhaar_masked, DROP COLUMN IF EXISTS has_rera,
+  DROP COLUMN IF EXISTS rera_no, DROP COLUMN IF EXISTS rera_state, DROP COLUMN IF EXISTS office_name,
+  DROP COLUMN IF EXISTS office_address, DROP COLUMN IF EXISTS office_lat, DROP COLUMN IF EXISTS office_lng,
+  DROP COLUMN IF EXISTS insp_date, DROP COLUMN IF EXISTS insp_slot, DROP COLUMN IF EXISTS pan_doc,
+  DROP COLUMN IF EXISTS aadhaar_doc, DROP COLUMN IF EXISTS rera_doc, DROP COLUMN IF EXISTS office_photo;
+```
+This cannot be undone. The website works the same whether or not you run it.
