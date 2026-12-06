@@ -172,7 +172,7 @@ app.post('/api/auth/phone/verify', limiter(15 * 60_000, 30), signupCtx, async (r
   try {
     await tx(async c => {
       await c.query('INSERT INTO identities (google_sub, role, email, phone, created_at, last_login_at) VALUES ($1,$2,$3,$4,$5,$5)', [sub, role, email, phone, now()]);
-      // The account row may already exist (people who used the old mobile-number login keep their listings / KYC).
+      // The account row may already exist (people who used the old mobile-number login keep their listings).
       if (role === 'owner') await c.query("INSERT INTO owners (phone, name, email, created_at) VALUES ($1,$2,$3,$4) ON CONFLICT (phone) DO UPDATE SET email = CASE WHEN owners.email='' THEN EXCLUDED.email ELSE owners.email END", [phone, name.slice(0, 60), email, now()]);
       else await c.query('INSERT INTO agents (phone, name, email, created_at) VALUES ($1,$2,$3,$4) ON CONFLICT (phone) DO UPDATE SET email = COALESCE(NULLIF(agents.email, \'\'), EXCLUDED.email)', [phone, name.slice(0, 80) || null, email, now()]);
     });
@@ -199,17 +199,14 @@ async function ownerOut(phone) {
   const o = await one('SELECT * FROM owners WHERE phone=$1', [phone]);
   return { phone: o.phone, name: o.name, email: o.email, createdAt: o.created_at };
 }
-/** What an agent sees about themselves (no raw documents). */
+/** What an agent sees about themselves. */
 const agentRow = a => ({
-  phone: a.phone, status: a.status, name: a.name, email: a.email, agency: a.agency, city: a.city, pan: a.pan,
-  aadhaarMasked: a.aadhaar_masked, hasRera: !!a.has_rera, reraNo: a.rera_no, reraState: a.rera_state,
-  officeName: a.office_name, officeAddress: a.office_address, officeLat: a.office_lat, officeLng: a.office_lng,
-  inspDate: a.insp_date, inspSlot: a.insp_slot, note: a.note, submittedAt: a.submitted_at, approvedAt: a.approved_at,
-  docs: { panDoc: !!a.pan_doc, aadhaarDoc: !!a.aadhaar_doc, reraDoc: !!a.rera_doc, officePhoto: !!a.office_photo }
+  phone: a.phone, status: a.status, name: a.name, email: a.email, agency: a.agency, city: a.city,
+  note: a.note, submittedAt: a.submitted_at, approvedAt: a.approved_at
 });
 const agentOut = async phone => agentRow(await one('SELECT * FROM agents WHERE phone=$1', [phone]));
 /** Agent info shown to an owner whose listing the agent has a buyer for. */
-const agentPublic = a => ({ phone: a.phone, name: a.name, agency: a.agency, city: a.city, hasRera: !!a.has_rera, reraNo: a.rera_no, officeName: a.office_name });
+const agentPublic = a => ({ phone: a.phone, name: a.name, agency: a.agency, city: a.city });
 
 const photoUrl = id => '/api/photos/' + id;
 function propOut(r, { contact = true } = {}) {
@@ -344,12 +341,12 @@ app.delete('/api/owner/properties/:id', owner, async (req, res) => {
 });
 
 app.get('/api/owner/leads', owner, async (req, res) => {
-  const rows = await q(`SELECT l.*, a.name a_name, a.phone a_phone, a.agency, a.city a_city, a.has_rera, a.rera_no, a.office_name
+  const rows = await q(`SELECT l.*, a.name a_name, a.phone a_phone, a.agency, a.city a_city
       FROM leads l JOIN agents a ON a.phone = l.agent_phone
       WHERE l.owner_phone=$1 AND l.status != 'removed' ORDER BY l.created_at DESC`, [req.user.phone]);
   res.json(rows.map(l => ({
     id: l.id, propertyId: l.property_id, note: l.note, status: l.status, createdAt: l.created_at,
-    agent: agentPublic({ phone: l.a_phone, name: l.a_name, agency: l.agency, city: l.a_city, has_rera: l.has_rera, rera_no: l.rera_no, office_name: l.office_name })
+    agent: agentPublic({ phone: l.a_phone, name: l.a_name, agency: l.agency, city: l.a_city })
   })));
 });
 
@@ -367,60 +364,20 @@ app.post('/api/owner/leads/:id/close', owner, async (req, res) => {
 });
 
 /* ------------------------------ agent ------------------------------ */
-const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // IST date
-const DOC_KEYS = { panDoc: 'pan_doc', aadhaarDoc: 'aadhaar_doc', reraDoc: 'rera_doc', officePhoto: 'office_photo' };
-
-const KycIn = z.object({
+const ProfileIn = z.object({
   name: str(3, 80), email: z.union([z.string().email().max(80), z.literal('')]).default(''),
-  agency: optStr(100), city: str(1, 80),
-  pan: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/), aadhaar: z.string().regex(/^[2-9]\d{11}$/),
-  hasRera: z.boolean(),
-  reraNo: z.string().regex(/^[A-Za-z0-9/-]{6,30}$/).optional(), reraState: optStr(40),
-  officeName: optStr(100), officeAddress: optStr(250),
-  officeLat: z.number().min(-90).max(90).optional(), officeLng: z.number().min(-180).max(180).optional(),
-  inspDate: optStr(10), inspSlot: optStr(30),
-  panDoc: z.string().optional(), aadhaarDoc: z.string().optional(), reraDoc: z.string().optional(), officePhoto: z.string().optional()
-}).superRefine((d, ctx) => {
-  const bad = message => ctx.addIssue({ code: 'custom', message });
-  if (d.hasRera) {
-    if (!d.reraNo) bad('Enter a valid RERA registration number');
-    if (!d.reraState) bad('Select your RERA state');
-  } else {
-    if (d.officeAddress.length < 10) bad('Enter your full office address');
-    if (d.officeLat == null || d.officeLng == null) bad('Pin your office location');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.inspDate) || d.inspDate < today()) bad('Pick an inspection date from today onwards');
-  }
+  agency: optStr(100), city: str(1, 80)
 });
 
 app.get('/api/agent/profile', auth('agent'), async (req, res) => res.json(await agentOut(req.user.phone)));
 
-app.post('/api/agent/kyc', auth('agent'), limiter(60_000, 10), async (req, res) => {
+/** The agent's basic profile. The Brokeo team then approves the account (no documents are collected). */
+app.post('/api/agent/profile', auth('agent'), limiter(60_000, 10), async (req, res) => {
   const cur = await one('SELECT * FROM agents WHERE phone=$1', [req.user.phone]);
   if (cur.status === 'approved') throw httpError(409, 'Your account is already approved');
-  const d = KycIn.parse(req.body);
-
-  // A document is either newly uploaded or must already be on file from an earlier submission.
-  const need = d.hasRera ? ['panDoc', 'aadhaarDoc', 'reraDoc'] : ['panDoc', 'aadhaarDoc'];
-  for (const k of need) if (!isDataUrl(d[k]) && !cur[DOC_KEYS[k]]) throw httpError(400, 'Upload your ' + { panDoc: 'PAN card', aadhaarDoc: 'Aadhaar card', reraDoc: 'RERA certificate' }[k]);
-
-  const files = {}, toDelete = [];
-  for (const [k, col] of Object.entries(DOC_KEYS)) {
-    const wanted = !((k === 'reraDoc' && !d.hasRera) || (k === 'officePhoto' && d.hasRera));
-    if (!wanted) { files[col] = null; if (cur[col]) toDelete.push(cur[col]); continue; }
-    if (isDataUrl(d[k])) { files[col] = await saveDataUrl(d[k], 'kyc', 3 * 1024 * 1024); if (cur[col]) toDelete.push(cur[col]); }
-    else files[col] = cur[col];
-  }
-
-  await q(`UPDATE agents SET name=$1, email=$2, agency=$3, city=$4, pan=$5, aadhaar_masked=$6, has_rera=$7,
-      rera_no=$8, rera_state=$9, office_name=$10, office_address=$11, office_lat=$12, office_lng=$13, insp_date=$14, insp_slot=$15,
-      pan_doc=$16, aadhaar_doc=$17, rera_doc=$18, office_photo=$19, status=$20, note='', submitted_at=$21 WHERE phone=$22`,
-    [d.name, d.email, d.agency, d.city, d.pan, 'XXXX XXXX ' + d.aadhaar.slice(-4), d.hasRera,
-      d.hasRera ? d.reraNo.toUpperCase() : null, d.hasRera ? d.reraState : null,
-      d.hasRera ? null : d.officeName, d.hasRera ? null : d.officeAddress, d.hasRera ? null : d.officeLat, d.hasRera ? null : d.officeLng,
-      d.hasRera ? null : d.inspDate, d.hasRera ? null : d.inspSlot,
-      files.pan_doc, files.aadhaar_doc, files.rera_doc, files.office_photo,
-      d.hasRera ? 'pending_docs' : 'pending_inspection', now(), req.user.phone]);
-  for (const id of toDelete) await removeFile(id, 'kyc');
+  const d = ProfileIn.parse(req.body);
+  await q("UPDATE agents SET name=$1, email=$2, agency=$3, city=$4, status='pending', note='', submitted_at=$5 WHERE phone=$6",
+    [d.name, d.email, d.agency, d.city, now(), req.user.phone]);
   res.json(await agentOut(req.user.phone));
 });
 
@@ -483,7 +440,7 @@ const admin = [auth('admin')];
 
 app.get('/api/admin/stats', admin, async (_req, res) => {
   res.json({
-    pendingAgents: await scalar("SELECT COUNT(*) FROM agents WHERE status IN ('pending_docs','pending_inspection')"),
+    pendingAgents: await scalar("SELECT COUNT(*) FROM agents WHERE status='pending'"),
     approvedAgents: await scalar("SELECT COUNT(*) FROM agents WHERE status='approved'"),
     activeListings: await scalar("SELECT COUNT(*) FROM properties WHERE status='active'"),
     soldProperties: await scalar("SELECT COUNT(*) FROM properties WHERE status='sold'")
@@ -491,7 +448,7 @@ app.get('/api/admin/stats', admin, async (_req, res) => {
 });
 
 app.get('/api/admin/agents', admin, async (req, res) => {
-  const { status } = z.object({ status: z.enum(['new', 'pending_docs', 'pending_inspection', 'approved', 'rejected']).optional() }).parse(req.query);
+  const { status } = z.object({ status: z.enum(['new', 'pending', 'approved', 'rejected']).optional() }).parse(req.query);
   const rows = status
     ? await q('SELECT * FROM agents WHERE status=$1 ORDER BY submitted_at DESC NULLS LAST', [status])
     : await q("SELECT * FROM agents WHERE status != 'new' ORDER BY submitted_at DESC NULLS LAST");
@@ -560,16 +517,6 @@ app.delete('/api/admin/properties/:id', admin, async (req, res) => {
   });
   for (const n of JSON.parse(p.photos)) await removeFile(n, 'photo');
   res.json({ ok: true });
-});
-
-/** KYC documents are never public; only a logged-in admin can open them, and nothing is cached. */
-app.get('/api/admin/agents/:phone/docs/:kind', admin, async (req, res) => {
-  const col = DOC_KEYS[req.params.kind];
-  const a = await agentFor(req);
-  if (!col || !a[col]) throw httpError(404, 'Not uploaded');
-  const f = await one("SELECT mime, data FROM files WHERE id=$1 AND kind='kyc'", [a[col]]);
-  if (!f) throw httpError(404, 'Not uploaded');
-  res.set({ 'Content-Type': f.mime, 'Cache-Control': 'private, no-store' }).send(f.data);
 });
 
 /* ------------------------------ static + errors ------------------------------ */

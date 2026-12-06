@@ -38,18 +38,15 @@ CREATE TABLE IF NOT EXISTS owners (
 
 CREATE TABLE IF NOT EXISTS agents (
   phone TEXT PRIMARY KEY,
-  status TEXT NOT NULL DEFAULT 'new',   -- new | pending_docs | pending_inspection | approved | rejected
+  status TEXT NOT NULL DEFAULT 'new',   -- new | pending | approved | rejected
   name TEXT, email TEXT, agency TEXT, city TEXT,
-  pan TEXT, aadhaar_masked TEXT,         -- the full Aadhaar number is never stored
-  has_rera BOOLEAN NOT NULL DEFAULT FALSE,
-  rera_no TEXT, rera_state TEXT,
-  office_name TEXT, office_address TEXT, office_lat DOUBLE PRECISION, office_lng DOUBLE PRECISION,
-  insp_date TEXT, insp_slot TEXT,
-  pan_doc TEXT, aadhaar_doc TEXT, rera_doc TEXT, office_photo TEXT,   -- ids in the files table
   note TEXT NOT NULL DEFAULT '',
   submitted_at BIGINT, approved_at BIGINT,
   created_at BIGINT NOT NULL
 );
+
+-- Agents who were waiting for a document check or inspection are now simply waiting for approval.
+UPDATE agents SET status='pending' WHERE status IN ('pending_docs', 'pending_inspection');
 
 CREATE TABLE IF NOT EXISTS properties (
   id TEXT PRIMARY KEY,
@@ -101,7 +98,7 @@ CREATE TABLE IF NOT EXISTS identities (
   UNIQUE (role, phone)
 );
 
--- Uploaded images. kind 'photo' = listing photo (public by unguessable id), 'kyc' = agent document (admin only).
+-- Uploaded images (listing photos, public by unguessable id).
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
